@@ -36,7 +36,5 @@ Route::get('likes', [\App\Http\Controllers\LikeController::class, 'index'])->nam
 Route::put('likes/{beverage}', [\App\Http\Controllers\LikeController::class, 'store'])->middleware('throttle:120,1')->name('likes.store');
 Route::delete('likes/{beverage}', [\App\Http\Controllers\LikeController::class, 'destroy'])->middleware('throttle:120,1')->name('likes.destroy');
 
-// The phones that get push notifications (App\Http\Controllers\PushTokenController).
-Route::put('push-tokens', [\App\Http\Controllers\PushTokenController::class, 'store'])->middleware('throttle:30,1')->name('push-tokens.store');
-Route::delete('push-tokens/{token}', [\App\Http\Controllers\PushTokenController::class, 'destroy'])->where('token', '.*')->middleware('throttle:30,1')->name('push-tokens.destroy');
+// The phones that get push notifications are Nevela's own since 0.38: PUT /api/_nevela/push-tokens.
 Route::get('shop-figures', \App\Http\Controllers\ShopFiguresController::class)->middleware('throttle:60,1')->name('shop-figures');

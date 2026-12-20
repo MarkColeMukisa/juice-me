@@ -149,3 +149,49 @@ export async function getCatalog(): Promise<PermissionCatalog> {
   const response = await laravel("_nevela/permissions");
   return response.ok ? (response.body as PermissionCatalog) : { modules: [], total: 0 };
 }
+
+/** An address turned away (Laravel's Security\Addresses). */
+export interface BlockedAddress {
+  id: string;
+  /** An IPv4 address, or an IPv6 /64. */
+  address: string;
+  /** "scanner", "limit" or "manual". */
+  reason: string;
+  note: string | null;
+  blockedBy: string | null;
+  strikes: number;
+  blockedAt: string;
+  /** Null: until it is cleared. */
+  until: string | null;
+}
+
+/** One row of the security log (Laravel's Security\SecurityLog): an address, a kind and an hour, with a count. */
+export interface SecurityEvent {
+  id: string;
+  address: string;
+  /** "scanner", "limit", "sign-in", "refused", "locked", "blocked" or "unblocked". */
+  kind: string;
+  count: number;
+  method: string | null;
+  /** The latest request's path, without its query. */
+  path: string | null;
+  userAgent: string | null;
+  /** For a block: its reason, and who made or cleared it. */
+  detail: string | null;
+  firstAt: string;
+  lastAt: string;
+}
+
+/** What was turned away in the last week, newest first. "migrate" before the table is there; null when the person may not see it. */
+export async function listSecurityEvents(): Promise<SecurityEvent[] | "migrate" | null> {
+  const response = await laravel("_nevela/security-events");
+  if (response.ok) return (response.body as { data: SecurityEvent[] }).data;
+  return response.status === 409 ? "migrate" : null;
+}
+
+/** The blocks in force, and the addresses never blocked. "migrate" before the table is there; null when the person may not see them. */
+export async function listBlockedAddresses(): Promise<{ data: BlockedAddress[]; exempt: string[] } | "migrate" | null> {
+  const response = await laravel("_nevela/blocked-addresses");
+  if (response.ok) return response.body as { data: BlockedAddress[]; exempt: string[] };
+  return response.status === 409 ? "migrate" : null;
+}

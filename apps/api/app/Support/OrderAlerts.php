@@ -4,14 +4,16 @@ namespace App\Support;
 
 use App\Models\Order;
 use App\Models\OrderItem;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Nevela\Laravel\Auth\AuthMail;
 use Throwable;
 
 /**
- * Emails and push notifications to the people who run the shop: every administrator hears
- * when a customer places an order, and when a customer cancels one. (Nevela's bell tells
- * them in the app too.)
+ * Emails to the people who run the shop: every administrator hears when a customer places
+ * an order, and when a customer cancels one. Their phones hear of both from Nevela's bell,
+ * which pushes each notice ("Kato created an order: JM-0017", "Order JM-0017 is now
+ * Cancelled"); the email carries the detail: what was ordered, the total, where it goes.
  *
  * Sent after the order is saved for good, and never in the way of it: an email that can't
  * be sent is reported, and the customer's order stands.
@@ -36,7 +38,7 @@ final class OrderAlerts
             $lines[] = 'Delivery place: '.trim((string) $order->details);
         }
 
-        self::send("New order {$order->number}: ".self::money((float) $order->total), $lines, $order);
+        self::send("New order {$order->number}: ".self::money((float) $order->total), $lines);
     }
 
     public static function cancelled(Order $order): void
@@ -44,11 +46,11 @@ final class OrderAlerts
         self::send("Order {$order->number} was cancelled by the customer", [
             self::who($order),
             'Total was '.self::money((float) $order->total).'. Nothing more needs doing for it.',
-        ], $order);
+        ]);
     }
 
     /** @param list<string> $lines */
-    private static function send(string $subject, array $lines, Order $order): void
+    private static function send(string $subject, array $lines): void
     {
         $admins = self::admins();
         foreach ($admins->pluck('email')->filter() as $email) {
@@ -58,8 +60,6 @@ final class OrderAlerts
                 report($e);
             }
         }
-        // On their phones too: the first line (who, and how) under the subject.
-        Push::send($admins->pluck('id'), $subject, $lines[0] ?? null, "/dashboard/orders/{$order->getKey()}");
     }
 
     private static function who(Order $order): string
@@ -76,7 +76,7 @@ final class OrderAlerts
     }
 
     /** The administrators: their ids and emails. */
-    public static function admins(): \Illuminate\Support\Collection
+    public static function admins(): Collection
     {
         $model = config('auth.providers.users.model');
         $user = new $model;

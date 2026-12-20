@@ -1,3 +1,4 @@
+import { ACCOUNT, HOME } from "@/lib/app";
 /**
  * The browser's side of signing in, with the method names Flare's screens call.
  *
@@ -8,6 +9,9 @@
  *
  * Every method resolves to `{ data, error }` and never throws.
  */
+
+/** Whether this build can show the person check (Cloudflare Turnstile) at sign-in. */
+const CAN_CHECK = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "") !== "";
 
 export interface AuthError {
   message: string;
@@ -105,7 +109,8 @@ async function signInWithPasskey({ autoFill = false }: { autoFill?: boolean } = 
   if (!credential) return { data: null, error: passkeyError(null, "No passkey was chosen.") };
 
   const answer = credential.response as AuthenticatorAssertionResponse;
-  return post("passkey", {
+  // A passkey sign-in that looks high-risk is asked for an emailed code too.
+  return orSecondStep(post<{ twoFactorRedirect?: boolean }>("passkey", {
     challenge: start.data.challenge,
     response: {
       id: credential.id,
@@ -114,7 +119,7 @@ async function signInWithPasskey({ autoFill = false }: { autoFill?: boolean } = 
       signature: toText(answer.signature),
       userHandle: toText(answer.userHandle),
     },
-  });
+  }));
 }
 
 async function addPasskey({ name }: { name?: string } = {}): Promise<AuthResult> {
@@ -161,6 +166,16 @@ interface DeviceRow {
   current: boolean;
 }
 
+/** A sign-in someone was told about (Security\SignIns on the server). */
+export interface SignInAlert {
+  at: string;
+  device: string;
+  address: string | null;
+  country: string | null;
+  ended: boolean;
+  answered: boolean;
+}
+
 export interface SessionUser {
   id: string;
   name: string | null;
@@ -175,7 +190,13 @@ export interface SessionUser {
 export const authClient = {
   signIn: {
     /** With a second step set up, the browser is sent to /two-factor instead. */
-    email: ({ email, password }: { email: string; password: string }) => orSecondStep(post<{ twoFactorRedirect?: boolean }>("token", { email, password })),
+    /**
+     * `turnstile`: the person check's answer, once Laravel has asked for one (`CAPTCHA_REQUIRED`).
+     * `canCheck` tells Laravel this build can show the check: one built without
+     * NEXT_PUBLIC_TURNSTILE_SITE_KEY isn't asked, and goes on to the lockout like the phone.
+     */
+    email: ({ email, password, turnstile }: { email: string; password: string; turnstile?: string | null }) =>
+      orSecondStep(post<{ twoFactorRedirect?: boolean }>("token", { email, password, canCheck: CAN_CHECK, ...(turnstile ? { turnstile } : {}) })),
     magicLink: ({ email, callbackURL }: { email: string; callbackURL?: string; errorCallbackURL?: string }) => post("magic-link", { email, next: callbackURL }),
     emailOtp: ({ email, otp }: { email: string; otp: string }) => orSecondStep(post<{ twoFactorRedirect?: boolean }>("email-code/verify", { email, code: otp })),
     passkey: signInWithPasskey,
@@ -198,6 +219,10 @@ export const authClient = {
   requestPasswordReset: ({ email }: { email: string; redirectTo?: string }) => post("password/forgot", { email }),
   resetPassword: ({ newPassword, token }: { newPassword: string; token: string }) => post("password/reset", { newPassword, token }),
   changePassword: (input: { currentPassword: string; newPassword: string; revokeOtherSessions?: boolean }) => post("password", input),
+
+  /** "That wasn't me": the risky sign-in a link is about, and ending it. */
+  signInAlert: (token: string) => post<{ signIn: SignInAlert }>("sign-ins/alert", { token }),
+  notMe: (token: string) => post<{ ended: true; sent: "link" | "code"; email: string; signIn: SignInAlert }>("sign-ins/not-me", { token }),
 
   /** `avatar` is the key of a picture uploaded with uploadAvatar(), or null to remove it. */
   updateUser: (input: { name?: string; avatar?: string | null }) => call<{ user: SessionUser }>("PATCH", "me", input),
@@ -255,7 +280,7 @@ export const authClient = {
     return { data: (result.data?.data ?? []).map((row) => ({ id: row.id, providerId: row.provider, accountId: row.id })), error: null };
   },
   /** Off to the provider's page, to come back connected to this account. */
-  linkSocial: ({ provider, callbackURL }: { provider: string; callbackURL?: string }) => toProvider(provider, callbackURL ?? "/dashboard/account/security", true),
+  linkSocial: ({ provider, callbackURL }: { provider: string; callbackURL?: string }) => toProvider(provider, callbackURL ?? `${ACCOUNT}/security`, true),
   unlinkAccount: ({ accountId }: { providerId?: string; accountId?: string }) => call("DELETE", `social/${encodeURIComponent(accountId ?? "")}`),
 };
 
@@ -264,7 +289,7 @@ export const authClient = {
  * where the provider's page is: nothing about the sign-in passes through the page's script.
  */
 async function toProvider(provider: string, next?: string, link = false): Promise<AuthResult<never>> {
-  const query = new URLSearchParams({ next: next ?? "/dashboard", ...(link ? { link: "1" } : {}) });
+  const query = new URLSearchParams({ next: next ?? HOME, ...(link ? { link: "1" } : {}) });
   window.location.assign(`/api/auth/oauth/${encodeURIComponent(provider)}?${query}`);
   // The page is going; nothing more happens here.
   return new Promise(() => {});
@@ -292,5 +317,43 @@ export function uploadAvatar(file: File, onProgress?: (fraction: number) => void
     request.open("PUT", `/api/auth/avatar?name=${encodeURIComponent(file.name)}`);
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     request.send(file);
+  });
+}
+
+/* --- Confirming it's you, for a request Laravel answered with 428 (see lib/confirm.ts). --- */
+
+/** Confirm with the password, an emailed code or the authenticator app's code. */
+export const confirmIt = (challenge: string, method: "password" | "email" | "totp", value: string) =>
+  post<{ confirmed: true }>("confirm", { challenge, method, ...(method === "password" ? { password: value } : { code: value.trim() }) });
+
+/** Email a code to confirm with. */
+export const sendConfirmCode = (challenge: string) => post<{ sent: true }>("confirm/send", { challenge });
+
+/** Confirm with a passkey. */
+export async function confirmWithPasskey(challenge: string): Promise<AuthResult<{ confirmed: true }>> {
+  if (typeof PublicKeyCredential === "undefined") return { data: null, error: { message: "This browser doesn't support passkeys.", code: "PASSKEY_UNAVAILABLE", status: 0 } };
+  const start = await post<{ passkeyChallenge: string; options: RequestOptions }>("confirm/passkey/options", { challenge });
+  if (start.error) return start;
+  let credential: PublicKeyCredential | null;
+  try {
+    credential = (await navigator.credentials.get({
+      publicKey: { ...start.data.options, challenge: toBytes(start.data.options.challenge), allowCredentials: descriptors(start.data.options.allowCredentials) } as PublicKeyCredentialRequestOptions,
+    })) as PublicKeyCredential | null;
+  } catch (cause) {
+    return { data: null, error: passkeyError(cause, "That passkey didn't confirm it. Try again, or use your password.") };
+  }
+  if (!credential) return { data: null, error: passkeyError(null, "No passkey was chosen.") };
+  const answer = credential.response as AuthenticatorAssertionResponse;
+  return post("confirm", {
+    challenge,
+    method: "passkey",
+    passkeyChallenge: start.data.passkeyChallenge,
+    passkey: {
+      id: credential.id,
+      clientDataJSON: toText(answer.clientDataJSON),
+      authenticatorData: toText(answer.authenticatorData),
+      signature: toText(answer.signature),
+      userHandle: toText(answer.userHandle),
+    },
   });
 }

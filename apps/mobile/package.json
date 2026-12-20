@@ -11,6 +11,7 @@
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.8",
     "expo-device": "~58.0.5",
+    "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.14",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
@@ -49,6 +50,7 @@
     "web": "expo start --web",
     "export:web": "node scripts/export-web.mjs",
     "update:preview": "npx eas-cli@latest update --channel preview --environment preview --platform android",
+    "update:production": "npx eas-cli@latest update --channel production --environment production --platform android",
     "typecheck": "tsc --noEmit"
   },
   "private": true

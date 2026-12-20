@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { API_URL, callerHeaders, REFRESH_COOKIE, sessionToken } from "@/lib/laravel";
-import { encodePending, PENDING_COOKIE, PENDING_MAX_AGE, pendingSecondStep, type SecondStepMethod } from "@/lib/second-step";
+import { API_URL, callerHeaders, CONFIRM_COOKIE, REFRESH_COOKIE, sessionToken } from "@/lib/laravel";
+import { encodePending, PENDING_COOKIE, PENDING_MAX_AGE, pendingSecondStep, type PendingSecondStep, type SecondStepMethod } from "@/lib/second-step";
 import { safeRedirectPath } from "@/lib/session";
 import { cookieOptions, forgetSignIn, keepSignIn, refreshSignIn, SIGN_IN_FIELDS } from "@/lib/session-cookies";
+import { ACCOUNT, COOKIE_PREFIX, HOME } from "@/lib/app";
 
 /**
  * Signing in and looking after an account, for the browser.
@@ -89,7 +90,7 @@ async function callLaravel(request: NextRequest, method: string, path: string, b
  * only in the browser that asked for it, so nobody can sign someone else in to their own
  * account by sending them a link.
  */
-const OAUTH_COOKIE = "nevela_oauth";
+const OAUTH_COOKIE = `${COOKIE_PREFIX}_oauth`;
 const OAUTH_PATH = "/api/auth/oauth";
 
 const redirectTo = (request: NextRequest, path: string) => Response.redirect(new URL(path, request.url), 303);
@@ -103,7 +104,7 @@ function withQuery(path: string, name: string, value: string): string {
 async function oauthStart(request: NextRequest, provider: string): Promise<Response> {
   const params = request.nextUrl.searchParams;
   const linking = params.get("link") === "1";
-  const next = safeRedirectPath(params.get("next"), linking ? "/dashboard/account/security" : "/dashboard");
+  const next = safeRedirectPath(params.get("next"), linking ? `${ACCOUNT}/security` : HOME);
   const result = await callLaravel(request, "POST", `oauth/${provider}/start`, { next, link: linking });
   const { url, state } = result.body;
   if (result.status !== 200 || typeof url !== "string" || typeof state !== "string") {
@@ -139,23 +140,28 @@ async function oauthCallback(request: NextRequest, provider: string): Promise<Re
   }
   if (result.status >= 400 || !keepSignIn(jar, result.body)) {
     const code = typeof result.body.code === "string" ? result.body.code : "OAUTH_FAILED";
-    return redirectTo(request, next.startsWith("/dashboard/account") ? withQuery(next, "social", code) : `/sign-in?error=oauth&reason=${code}&next=${encodeURIComponent(next)}`);
+    return redirectTo(request, next.startsWith(ACCOUNT) ? withQuery(next, "social", code) : `/sign-in?error=oauth&reason=${code}&next=${encodeURIComponent(next)}`);
   }
   jar.set(PENDING_COOKIE, "", cookieOptions(0));
   return redirectTo(request, next);
 }
 
 /** A sign-in that needs its second step: Laravel answered with a challenge instead of a token. */
-function secondStep(body: Body): { challenge: string; methods: SecondStepMethod[] } | null {
+function secondStep(body: Body): PendingSecondStep | null {
   if (body.twoFactor !== true || typeof body.challenge !== "string") return null;
-  return { challenge: body.challenge, methods: (Array.isArray(body.methods) ? body.methods : []) as SecondStepMethod[] };
+  return {
+    challenge: body.challenge,
+    methods: (Array.isArray(body.methods) ? body.methods : []) as SecondStepMethod[],
+    risk: body.reason === "risk",
+    sent: body.sent === true,
+  };
 }
 
 /**
  * Keep a token Laravel issued in the cookie, and hand the rest of the answer to the browser.
  * When Laravel asks for a second step instead (after a password, or an emailed link or code,
- * on an account with two-factor on), the pending sign-in is remembered here and the browser
- * is told to ask for the code.
+ * on an account with two-factor on, or for a sign-in that looks high-risk), the pending sign-in
+ * is remembered here and the browser is told to ask for the code.
  */
 async function finish(result: { status: number; body: Body }): Promise<Response> {
   const jar = await cookies();
@@ -188,7 +194,7 @@ async function handle(request: NextRequest, context: Context, method: string): P
     if (result.status >= 400 || !keepSignIn(jar, result.body)) return Response.redirect(new URL("/sign-in?error=link", request.url), 303);
     const destination = new URL(safe, request.url);
     // Belt and braces: whatever the path was, the destination is this site.
-    return Response.redirect(destination.origin === new URL(request.url).origin ? destination : new URL("/dashboard", request.url), 303);
+    return Response.redirect(destination.origin === new URL(request.url).origin ? destination : new URL(HOME, request.url), 303);
   }
 
   // Google and GitHub: the button opens the first, and the provider sends the browser back to the second.
@@ -252,6 +258,15 @@ async function handle(request: NextRequest, context: Context, method: string): P
   }
 
   // Whether a sign-in is waiting for its second step, and how it can be completed.
+  // Confirming it's you (a 428 from Laravel): the confirmation for one request is kept in a
+  // cookie the page can't read, and sent with that request when it is made again (lib/laravel.ts).
+  if (method === "POST" && action === "confirm") {
+    const result = await callLaravel(request, "POST", "confirm", body);
+    const { confirmation, ...rest } = result.body as Body & { confirmation?: unknown };
+    if (result.status === 200 && typeof confirmation === "string") jar.set(CONFIRM_COOKIE, confirmation, cookieOptions(5 * 60));
+    return Response.json(rest, { status: result.status });
+  }
+
   if (method === "GET" && action === "two-factor/pending") {
     const waiting = await pendingSecondStep();
     return Response.json({ pending: waiting !== null, methods: waiting?.methods ?? [] });

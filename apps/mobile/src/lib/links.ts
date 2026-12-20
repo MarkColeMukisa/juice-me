@@ -27,6 +27,8 @@ export function screenFor(url: string | null, orders: OrdersLink | null): Href |
     return slug ? { pathname: "/trash/[slug]", params: { slug: decodeURIComponent(slug) } } : "/trash";
   }
   if (first === "access") {
+    if (second === "blocked") return "/access/blocked";
+    if (second === "deleted") return "/access/deleted";
     if (second === "roles") return third ? { pathname: "/access/roles/[id]", params: { id: third } } : "/access/roles";
     // Users, and deleted accounts, which the people screen holds too.
     return second === "users" && third ? { pathname: "/access/users/[id]", params: { id: third } } : "/access/users";
@@ -37,4 +39,13 @@ export function screenFor(url: string | null, orders: OrdersLink | null): Href |
     return "/orders";
   }
   return second ? { pathname: "/r/[slug]/[id]", params: { slug: first, id: second } } : { pathname: "/r/[slug]", params: { slug: first } };
+}
+
+/** A risky sign-in's "Was this you?" (`/not-me?token=…`), which the app answers on a screen of its own; else null. */
+export function pageFor(url: string | null): Href | null {
+  const [path, query = ""] = (url ?? "").split("?");
+  if (path !== "/not-me") return null;
+  // Read by hand: URLSearchParams.get is missing in some React Native versions.
+  const token = /(?:^|&)token=([^&#]+)/.exec(query)?.[1];
+  return token ? { pathname: "/not-me", params: { token: decodeURIComponent(token) } } : null;
 }
