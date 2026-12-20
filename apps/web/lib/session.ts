@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { laravel, sessionToken } from "./laravel";
+import { HOME } from "@/lib/app";
 
 export interface SessionUser {
   id: string;
@@ -18,6 +19,17 @@ export interface SessionUser {
   permissions?: string[];
   /** Whether their roles come to everything. */
   isAdmin?: boolean;
+  /**
+   * Staff, or a customer: someone who holds only the role people sign up with. Laravel's one
+   * rule, the same for every app. Missing from an API older than 0.41: taken as staff.
+   */
+  staff?: boolean;
+  /** Whether the dashboard's assistant is theirs: staff, where the app has it on. Missing from an API older than 0.53. */
+  assistant?: boolean;
+  /** Whether they may connect AI apps to the MCP server: staff, where the app has it on. Missing from an API older than 0.54. */
+  mcp?: boolean;
+  /** Whether they may ask the assistant in Slack or Telegram: staff, where the app has it on. Missing from an API older than 0.55. */
+  chat?: boolean;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   /** The key of the profile picture (an optimised upload), or null. Show it with fileUrl(). */
@@ -53,7 +65,7 @@ export async function requireSession(returnTo?: string) {
 }
 
 /** Only allow same-site relative redirect targets, to avoid open redirects via `?next=`. */
-export function safeRedirectPath(value: unknown, fallback = "/dashboard"): string {
+export function safeRedirectPath(value: unknown, fallback = HOME): string {
   // One leading slash, and no backslash or control character anywhere. Browsers drop tabs
   // and newlines from an address, which would turn "/<tab>/evil.example" into "//evil.example".
   // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused

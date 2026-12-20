@@ -27,6 +27,12 @@ export interface User {
   /** Everything they may do, such as "products.create". Laravel still decides each request. */
   permissions: string[];
   isAdmin: boolean;
+  /** Staff or a customer, by the API's one rule. Missing from an API older than 0.41. */
+  staff?: boolean;
+  /** Staff, where the assistant is switched on. Missing from an API older than 0.53. */
+  assistant?: boolean;
+  /** Staff, where the assistant answers in Slack or Telegram. Missing from an API older than 0.55. */
+  chat?: boolean;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   /** A small picture, ready to show, or null. */
@@ -35,10 +41,16 @@ export interface User {
 
 export type SecondStepMethod = "totp" | "email" | "backup";
 
-/** A sign-in whose first step passed and whose second is still owed. */
+/**
+ * A sign-in whose first step passed and whose second is still owed: because the account has
+ * two-factor on, or because the sign-in looked high-risk (`risk`), when the API has already
+ * emailed a code (`sent`).
+ */
 export interface Challenge {
   challenge: string;
   methods: SecondStepMethod[];
+  risk?: boolean;
+  sent?: boolean;
 }
 
 /** Which ways of signing in the API has switched on (`GET auth/config`). */
@@ -52,10 +64,12 @@ export interface SignInMethods {
   social: string[];
   /** The role someone who signs up starts with: what tells a customer from staff. */
   defaultRole: string | null;
+  /** Whether people may close their own account. */
+  closeAccount: boolean;
 }
 
 type SignedIn = TokenPair & { user: User };
-type Answer = SignedIn | { twoFactor: true; challenge: string; methods: SecondStepMethod[] };
+type Answer = SignedIn | { twoFactor: true; challenge: string; methods: SecondStepMethod[]; reason?: string; sent?: boolean };
 
 /** What creating an account came to: signed in (null), a code to enter first ("verify"), or a second step owed. */
 export type Registered = "verify" | Challenge | null;
@@ -87,7 +101,15 @@ interface AuthContextValue {
   verifyEmail: (email: string, code: string) => Promise<Challenge | null>;
   /** Send the verification code again. */
   resendVerification: (email: string) => Promise<void>;
-  /** `keepPush`: signed out for being away, so the phone still gets its alerts (a new order). */
+  /** Email a code to choose a new password with. Answers the same whether or not the address has an account. */
+  forgotPassword: (email: string) => Promise<void>;
+  /** Choose a new password with the emailed code. Every sign-in the account had is ended. */
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
+  /**
+   * `keepPush`: signed out for being away, so this phone doesn't take its push token back
+   * itself. Since Nevela 0.38 Laravel forgets the phone whenever its sign-in ends, so pushes
+   * stop either way until someone signs in again.
+   */
   signOut: (options?: { keepPush?: boolean }) => Promise<void>;
   /** Read the user again, after a change to the profile. */
   reload: () => Promise<void>;
@@ -172,7 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [reload, forget]);
 
   const finish = useCallback(async (answer: Answer): Promise<Challenge | null> => {
-    if ("twoFactor" in answer) return { challenge: answer.challenge, methods: answer.methods };
+    if ("twoFactor" in answer) return { challenge: answer.challenge, methods: answer.methods, risk: answer.reason === "risk", sent: answer.sent === true };
     // Nothing of an earlier sign-in is carried over: setTokens keeps a refresh token it
     // already holds when the answer has none, which is right for a renewal and wrong here.
     await api.clearTokens();
@@ -214,9 +236,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resendVerification: async (email) => {
         await api.post("/auth/email/send", { email }, { auth: false });
       },
+      forgotPassword: async (email) => {
+        await api.post("/auth/password/forgot", { email, method: "code" }, { auth: false });
+      },
+      resetPassword: async (email, code, newPassword) => {
+        await api.post("/auth/password/reset", { email, code: code.trim(), newPassword }, { auth: false });
+      },
       signOut: async ({ keepPush = false } = {}) => {
-        // This phone's pushes stop first, while the sign-in still lets it say so. Signed out
-        // for being away, they carry on: the shop still hears about a new order.
+        // This phone's pushes stop first, while the sign-in still lets it say so.
         if (!keepPush) await forgetPush();
         try {
           await endSession();
@@ -248,5 +275,6 @@ export async function signInMethods(): Promise<SignInMethods> {
     requireEmailVerification: config.requireEmailVerification ?? false,
     social: Array.isArray(config.social) ? config.social : [],
     defaultRole: typeof config.defaultRole === "string" ? config.defaultRole : null,
+    closeAccount: config.closeAccount ?? true,
   };
 }

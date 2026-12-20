@@ -10,7 +10,7 @@ import * as Notifications from "expo-notifications";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { useShop } from "./cart";
-import { screenFor } from "./links";
+import { pageFor, screenFor } from "./links";
 import { pushSupported, registerPush, urlOf } from "./push";
 
 /** The push already acted on, so the one that opened the app isn't followed twice. */
@@ -125,7 +125,7 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   const go = useCallback(
     (url: string | null) => {
       const orders = ordersSlug ? { slug: ordersSlug, staff: shell !== "customer", customer: shell === "customer" } : null;
-      router.push(screenFor(url, orders) ?? "/notifications");
+      router.push(pageFor(url) ?? screenFor(url, orders) ?? "/notifications");
     },
     [shell, ordersSlug],
   );

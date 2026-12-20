@@ -7,7 +7,7 @@ import { api, messageOf } from "@/lib/api";
 import { useAlerts } from "@/lib/alerts";
 import { useAuth } from "@/lib/auth";
 import { useShop } from "@/lib/cart";
-import { screenFor } from "@/lib/links";
+import { pageFor, screenFor } from "@/lib/links";
 import { spacing } from "@/lib/theme";
 import { useLoaded } from "@/lib/use-loaded";
 import { ago } from "@/lib/when";
@@ -93,7 +93,7 @@ export default function Notifications() {
           ) : (
             <Card>
               {inbox.data.items.map((item, index, all) => {
-                const target = screenFor(item.url, orders);
+                const target = pageFor(item.url) ?? screenFor(item.url, orders);
                 const read = item.read || opened.has(item.id);
                 return (
                   <Row

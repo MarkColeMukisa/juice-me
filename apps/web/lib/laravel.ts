@@ -1,4 +1,6 @@
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { COOKIE_PREFIX } from "@/lib/app";
 
 /**
  * The one place the web app talks to Laravel.
@@ -7,14 +9,21 @@ import { cookies, headers } from "next/headers";
  * Sanctum token in an httpOnly cookie and sends it as a Bearer token from the server,
  * so the browser never sees it and never calls Laravel directly.
  */
-export const TOKEN_COOKIE = "nevela_token";
+export const TOKEN_COOKIE = `${COOKIE_PREFIX}_token`;
 
 /**
  * The refresh token, swapped for a new access token (and a new refresh token) before the
  * access token runs out: by proxy.ts, before any page or API call that needs one. See
  * lib/session-cookies.ts.
  */
-export const REFRESH_COOKIE = "nevela_refresh";
+export const REFRESH_COOKIE = `${COOKIE_PREFIX}_refresh`;
+
+/**
+ * A confirmation for one request that needed the person to confirm it's them (Laravel's
+ * Auth\Confirmation): set by /api/auth/confirm, for 5 minutes, and sent with the request
+ * again. It names the request it is for, so sent with any other it opens nothing.
+ */
+export const CONFIRM_COOKIE = `${COOKIE_PREFIX}_confirm`;
 
 /** Where Nevela's routes live in the Laravel app, e.g. http://127.0.0.1:8000/api. */
 export const API_URL = (process.env.NEVELA_API_URL ?? "http://127.0.0.1:8000/api").replace(/\/+$/, "");
@@ -79,11 +88,13 @@ export interface LaravelResponse {
 /** Call Laravel. Never throws for an HTTP error: the status and body come back to the caller. */
 export async function laravel(path: string, { method = "GET", body, token }: LaravelRequest = {}): Promise<LaravelResponse> {
   const bearer = token === undefined ? await sessionToken() : token;
+  const confirmation = method !== "GET" && bearer ? (await cookies()).get(CONFIRM_COOKIE)?.value : undefined;
   const response = await fetch(`${API_URL}/${path.replace(/^\/+/, "")}`, {
     method,
     headers: {
       Accept: "application/json",
       ...(await callerHeaders()),
+      ...(confirmation ? { "X-Nevela-Confirmation": confirmation } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
     },
@@ -100,6 +111,9 @@ export async function laravel(path: string, { method = "GET", body, token }: Lar
       parsed = { error: `Laravel answered ${response.status} with something that isn't JSON.` };
     }
   }
+  // This visitor's address is on the block list (Laravel's Security\Addresses): say so plainly,
+  // rather than leave every page to fail in its own way.
+  if (response.status === 403 && (parsed as { code?: unknown } | null)?.code === "ADDRESS_BLOCKED") redirect("/blocked");
   return { status: response.status, ok: response.ok, body: parsed };
 }
 

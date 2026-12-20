@@ -6,9 +6,10 @@ import { AddPicture } from "@/components/pictures";
 import { Body, Button, Card, Field, Heading, Notice, Row, Screen, Title } from "@/components/ui";
 import { api, ApiError, messageOf } from "@/lib/api";
 import { can } from "@/lib/access";
-import { useAuth } from "@/lib/auth";
+import { signInMethods, useAuth } from "@/lib/auth";
 import { spacing, text, useColors } from "@/lib/theme";
 import { uploadAvatar, type Picked } from "@/lib/upload";
+import { useLoaded } from "@/lib/use-loaded";
 import { Image } from "expo-image";
 
 /** Your account: who you are here, your name, and how you sign in. */
@@ -29,6 +30,7 @@ export function AccountScreen({ standalone = false }: { standalone?: boolean }) 
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const [sending, setSending] = useState(false);
+  const methods = useLoaded(signInMethods);
 
   // Browsing before signing in: what an account is for, and the way to one.
   if (!user) {
@@ -72,9 +74,11 @@ export function AccountScreen({ standalone = false }: { standalone?: boolean }) 
   };
 
   const initials = (user.name ?? user.email ?? "?").trim().split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("");
-  const manages = !standalone && (can(user, "users.view") || can(user, "roles.view"));
+  const manages = !standalone && (can(user, "users.view") || can(user, "roles.view") || can(user, "blocked_addresses.view"));
   // The trash is for those who may delete something: Laravel narrows it to what they may deal with.
   const mayDelete = user.isAdmin || user.permissions.some((key) => key.endsWith(".delete"));
+  // Asked of the API, which may have it switched off. Until it answers, the row waits.
+  const closable = methods.data?.closeAccount === true;
   const changed = name.trim() !== (user.name ?? "") && name.trim() !== "";
 
   return (
@@ -109,8 +113,9 @@ export function AccountScreen({ standalone = false }: { standalone?: boolean }) 
           <Row icon="shield-outline" label="Roles" value={user.roles.length > 0 ? user.roles.join(", ") : "None"} />
           <Row icon="mail-outline" label="Email" value={user.emailVerified ? "Verified" : "Not verified"} />
           <Row icon="key-outline" label="Two-step sign-in" value={user.twoFactorEnabled ? "On" : "Off"} onPress={() => router.push("/security")} last={!manages} />
-          {manages && can(user, "users.view") ? <Row icon="people-outline" label="People" detail="Who can sign in, and their roles" onPress={() => router.push("/access/users")} last={!can(user, "roles.view")} /> : null}
-          {manages && can(user, "roles.view") ? <Row icon="shield-checkmark-outline" label="Roles and permissions" detail="What each role may do" onPress={() => router.push("/access/roles")} last={!can(user, "activity.view") && !mayDelete} /> : null}
+          {manages && can(user, "users.view") ? <Row icon="people-outline" label="People" detail="Who can sign in, and their roles" onPress={() => router.push("/access/users")} last={!can(user, "roles.view") && !can(user, "blocked_addresses.view")} /> : null}
+          {manages && can(user, "roles.view") ? <Row icon="shield-checkmark-outline" label="Roles and permissions" detail="What each role may do" onPress={() => router.push("/access/roles")} last={!can(user, "blocked_addresses.view")} /> : null}
+          {manages && can(user, "blocked_addresses.view") ? <Row icon="ban-outline" label="Blocked addresses" detail="Addresses turned away, and blocking one" onPress={() => router.push("/access/blocked")} last /> : null}
         </Card>
         {!manages && !standalone ? <Body muted small>Roles are given by someone who may manage users.</Body> : null}
       </View>
@@ -135,7 +140,8 @@ export function AccountScreen({ standalone = false }: { standalone?: boolean }) 
         <Heading>Sign-in</Heading>
         <Card>
           <Row icon="lock-closed-outline" label="Change password" onPress={() => router.push("/change-password")} />
-          <Row icon="key-outline" label="Two-step sign-in" detail={user.twoFactorEnabled ? "Two-step sign-in is on" : "Two-step sign-in is off"} onPress={() => router.push("/security")} last />
+          <Row icon="key-outline" label="Two-step sign-in" detail={user.twoFactorEnabled ? "Two-step sign-in is on" : "Two-step sign-in is off"} onPress={() => router.push("/security")} last={!closable} />
+          {closable ? <Row icon="exit-outline" label="Close account" detail="Stop using this account, and sign out everywhere" onPress={() => router.push("/close-account")} danger last /> : null}
         </Card>
       </View>
 

@@ -14,6 +14,7 @@ import { forgetComeBack, takeComeBack } from "@/lib/guest";
 import { peekSignOutReason } from "@/lib/idle-clock";
 import { ResourcesProvider, useResources } from "@/lib/resources";
 import { loadAppearance, setAppearance, useColors } from "@/lib/theme";
+import { ConfirmProvider } from "@/components/confirm";
 
 // The splash screen stays up until the stored sign-in has been checked, so the app opens
 // on the right screen rather than flashing the sign-in form at someone who is signed in.
@@ -96,6 +97,7 @@ function Screens() {
   return (
     <ThemeProvider value={theme}>
       <IdleWatch>
+        <ConfirmProvider>
         <StatusBar style={dark ? "light" : "dark"} />
         <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false, contentStyle: { backgroundColor: colors.background } }}>
           {/* The shop, for someone signed in, and for anyone at all when what it sells is public. */}
@@ -109,7 +111,14 @@ function Screens() {
           <Stack.Protected guard={user !== null}>
             <Stack.Screen name="profile" options={{ title: "Account" }} />
             <Stack.Screen name="devices" options={{ title: "Devices" }} />
+            <Stack.Screen name="agents" options={{ title: "AI agents" }} />
+            <Stack.Screen name="assistant/index" options={{ title: "Assistant" }} />
+            <Stack.Screen name="assistant/knowledge" options={{ title: "Knowledge" }} />
+            <Stack.Screen name="assistant/instructions" options={{ title: "Instructions" }} />
+            <Stack.Screen name="assistant/[id]" options={{ title: "Assistant" }} />
+            <Stack.Screen name="chat-apps" options={{ title: "Chat apps" }} />
             <Stack.Screen name="change-password" options={{ title: "Change password" }} />
+            <Stack.Screen name="close-account" options={{ title: "Close account" }} />
             <Stack.Screen name="security" options={{ title: "Sign-in security" }} />
             <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
             <Stack.Screen name="activity" options={{ title: "Activity" }} />
@@ -117,6 +126,8 @@ function Screens() {
             <Stack.Screen name="trash/[slug]" options={{ title: "Trash" }} />
             <Stack.Screen name="access/users/index" options={{ title: "People" }} />
             <Stack.Screen name="access/users/[id]" options={{ title: "" }} />
+            <Stack.Screen name="access/deleted" options={{ title: "Deleted accounts" }} />
+            <Stack.Screen name="access/blocked" options={{ title: "Blocked addresses" }} />
             <Stack.Screen name="access/roles/index" options={{ title: "Roles and permissions" }} />
             <Stack.Screen name="access/roles/[id]" options={{ title: "" }} />
             <Stack.Screen name="shop/checkout" options={{ title: "Checkout" }} />
@@ -132,8 +143,10 @@ function Screens() {
           <Stack.Protected guard={user === null}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
             <Stack.Screen name="sign-up" options={{ headerShown: false }} />
+            <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
           </Stack.Protected>
         </Stack>
+        </ConfirmProvider>
         {intro ? (
           <Intro
             onDone={() => {

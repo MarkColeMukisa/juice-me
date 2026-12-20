@@ -136,6 +136,7 @@ export default function SignIn() {
         <>
           <Field inline icon="lock-closed-outline" label="Password" value={password} onChangeText={setPassword} error={issue("password")} secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={withPassword} />
           <Button hero label="Sign in" busy={busy} disabled={address === "" || password === "" || provider !== null} onPress={withPassword} />
+          <QuietAction label="Forgot your password?" disabled={busy} onPress={() => router.push({ pathname: "/forgot-password", params: address ? { email: address } : {} })} />
         </>
       ) : codeSent ? (
         <>

@@ -60,6 +60,7 @@ function MoreScreen() {
     ...others.map((resource) => ({ key: resource.slug, icon: iconFor(resource.icon), label: resource.pluralLabel, detail: null, go: () => router.push({ pathname: "/r/[slug]", params: { slug: resource.slug } }) })),
     ...(can("users.view") ? [{ key: "people", icon: "people-outline" as IconName, label: "People", detail: "Who can sign in, and their roles", go: () => router.push("/access/users") }] : []),
     ...(can("roles.view") ? [{ key: "roles", icon: "shield-checkmark-outline" as IconName, label: "Roles and permissions", detail: "What each role may do", go: () => router.push("/access/roles") }] : []),
+    ...(can("blocked_addresses.view") ? [{ key: "blocked", icon: "ban-outline" as IconName, label: "Blocked addresses", detail: "Addresses turned away, and blocking one", go: () => router.push("/access/blocked") }] : []),
   ];
   const tracking: Link[] = [
     { key: "notifications", icon: "notifications-outline", label: "Notifications", detail: null, go: () => router.push("/notifications") },
@@ -98,6 +99,15 @@ function MoreScreen() {
       <View style={{ gap: spacing.sm }}>
         <Heading>Keeping track</Heading>
         <Card>{list(tracking)}</Card>
+      </View>
+
+      <View style={{ gap: spacing.sm }}>
+        <Heading>AI</Heading>
+        <Card>
+          {user.assistant ? <Row icon="chatbubble-ellipses-outline" label="Assistant" detail="Ask about your records, or have it change them" onPress={() => router.push("/assistant")} /> : null}
+          <Row icon="sparkles-outline" label="AI agents" detail="Keys for Claude, ChatGPT and other AI agents" onPress={() => router.push("/agents")} last={!user.chat} />
+          {user.chat ? <Row icon="send-outline" label="Chat apps" detail="Your Slack and Telegram, connected to the assistant" onPress={() => router.push("/chat-apps")} last /> : null}
+        </Card>
       </View>
 
       <View style={{ gap: spacing.sm }}>

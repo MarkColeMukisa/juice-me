@@ -1,0 +1,18 @@
+{
+    "preset": "laravel",
+    "exclude": [
+        "app/Http/Controllers/Api",
+        "app/Http/Requests/Nevela",
+        "app/Http/Resources/Nevela"
+    ],
+    "notPath": [
+        "app/Models/Banner.php",
+        "app/Models/Beverage.php",
+        "app/Models/Category.php",
+        "app/Models/Order.php",
+        "app/Models/OrderItem.php",
+        "app/Models/Post.php",
+        "routes/nevela.php",
+        "routes/nevela-public.php"
+    ]
+}
